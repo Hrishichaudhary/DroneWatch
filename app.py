@@ -1,4 +1,4 @@
-import os, tempfile
+import json, os, tempfile
 import pandas as pd
 import streamlit as st
 import core
@@ -6,7 +6,7 @@ from scenarios import SCENARIOS
 
 st.set_page_config(page_title="Drone Security Analyst", page_icon="🛸", layout="wide")
 try:
-    os.environ.setdefault("z", st.secrets["GEMINI_API_KEY"])
+    os.environ.setdefault("GEMINI_API_KEY", st.secrets["GEMINI_API_KEY"])
 except Exception:
     pass
 has_key = bool(os.getenv("GEMINI_API_KEY"))
@@ -34,6 +34,10 @@ def video_frames(file, start, place, every, limit):
     cap.release()
     os.unlink(tmp.name)
     return frames
+
+@st.cache_data(show_spinner=False)
+def ai_summary(data):
+    return core.ask([f"Summarise this drone footage in one sentence:\n{data}"])
 
 with st.sidebar:
     source = st.radio("Input", ["Simulated scenario", "Type your own", "Upload video"])
@@ -79,8 +83,13 @@ a.metric("Frames", len(frames))
 b.metric("Objects logged", len(events))
 c.metric("Alerts", len(alerts))
 counts = pd.Series([e["object"] for e in events]).value_counts()
-st.write("Summary: " + (f"{len(frames)} frames showing " + ", ".join(counts.index) if len(counts) else "nothing detected")
-         + f"; {len(alerts)} alert(s).")
+summary = (f"{len(frames)} frames showing " + ", ".join(counts.index) if len(counts) else "nothing detected") + f"; {len(alerts)} alert(s)."
+if has_key:
+    try:
+        summary = ai_summary(json.dumps([f["description"] for f in frames] + [a["alert"] for a in alerts]))
+    except Exception:
+        pass
+st.write("Summary: " + summary)
 
 t1, t2, t3, t4 = st.tabs(["Alerts", "Logs", "Search frames", "Ask the agent"])
 with t1:
